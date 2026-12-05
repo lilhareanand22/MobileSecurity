@@ -1,6 +1,7 @@
 package android.ai.mobilesecurity.ui.device
 
 import android.ai.mobilesecurity.device.AppIntegrityChecker
+import android.ai.mobilesecurity.device.DeviceSecureStorage
 import android.ai.mobilesecurity.device.DeviceSecurityReport
 import android.ai.mobilesecurity.device.PlayIntegrityResult
 import android.ai.mobilesecurity.device.RiskLevel
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
@@ -31,8 +33,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,10 +59,16 @@ fun DeviceSecurityScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val detector = remember(context) { RootDetector(context.applicationContext) }
     val integrityChecker = remember(context) { AppIntegrityChecker(context.applicationContext) }
+    val secureStorage = remember(context) { DeviceSecureStorage(context.applicationContext) }
     var report by remember { mutableStateOf<DeviceSecurityReport?>(null) }
     var integrityChecks by remember { mutableStateOf<List<SecurityCheckResult>>(emptyList()) }
     var playIntegrityResult by remember { mutableStateOf<PlayIntegrityResult?>(null) }
     var isRequestingPlayIntegrity by remember { mutableStateOf(false) }
+
+    var secretInput by remember { mutableStateOf("device-binding-token-9f8a") }
+    var hardwareLevel by remember { mutableStateOf("Checking...") }
+    var rawStoredCiphertext by remember { mutableStateOf<String?>(null) }
+    var decryptedSecret by remember { mutableStateOf<String?>(null) }
 
     fun runScan() {
         scope.launch {
@@ -81,6 +91,10 @@ fun DeviceSecurityScreen(modifier: Modifier = Modifier) {
 
     LaunchedEffect(Unit) {
         runScan()
+        withContext(Dispatchers.IO) {
+            hardwareLevel = secureStorage.getKeySecurityLevel()
+            rawStoredCiphertext = secureStorage.readRawCiphertext(DEMO_SECRET_KEY)
+        }
     }
 
     LazyColumn(
@@ -128,6 +142,49 @@ fun DeviceSecurityScreen(modifier: Modifier = Modifier) {
                 isLoading = isRequestingPlayIntegrity,
                 result = playIntegrityResult,
                 onRequestToken = { requestPlayIntegrity() }
+            )
+        }
+
+        item {
+            Text(
+                text = "1.3 Device-Bound Secure Local Storage",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        item {
+            DeviceSecureStorageCard(
+                hardwareLevel = hardwareLevel,
+                secretInput = secretInput,
+                onSecretInputChange = { secretInput = it },
+                rawCiphertext = rawStoredCiphertext,
+                decryptedText = decryptedSecret,
+                onEncryptSave = {
+                    scope.launch {
+                        val snapshot = withContext(Dispatchers.IO) {
+                            secureStorage.saveSecret(DEMO_SECRET_KEY, secretInput)
+                        }
+                        hardwareLevel = snapshot.hardwareBackedLevel
+                        rawStoredCiphertext = snapshot.rawCiphertextBase64
+                        decryptedSecret = null
+                    }
+                },
+                onDecryptRead = {
+                    scope.launch {
+                        decryptedSecret = withContext(Dispatchers.IO) {
+                            secureStorage.readSecret(DEMO_SECRET_KEY) ?: "(none stored)"
+                        }
+                    }
+                },
+                onClear = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { secureStorage.clearSecret(DEMO_SECRET_KEY) }
+                        rawStoredCiphertext = null
+                        decryptedSecret = null
+                    }
+                }
             )
         }
     }
@@ -306,6 +363,83 @@ private fun PlayIntegrityCard(
                     text = "Play Integrity response: ${result.message}\nNote: ${result.hint}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+private const val DEMO_SECRET_KEY = "demo_device_bound_secret"
+
+@Composable
+private fun DeviceSecureStorageCard(
+    hardwareLevel: String,
+    secretInput: String,
+    onSecretInputChange: (String) -> Unit,
+    rawCiphertext: String?,
+    decryptedText: String?,
+    onEncryptSave: () -> Unit,
+    onDecryptRead: () -> Unit,
+    onClear: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Key,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Android Keystore (AES-256-GCM)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Key Backing: $hardwareLevel",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = secretInput,
+                onValueChange = onSecretInputChange,
+                label = { Text("Device-bound secret") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onEncryptSave, enabled = secretInput.isNotBlank()) {
+                    Text("Encrypt & Save")
+                }
+                OutlinedButton(onClick = onDecryptRead) {
+                    Text("Decrypt")
+                }
+                TextButton(onClick = onClear) {
+                    Text("Clear")
+                }
+            }
+            if (rawCiphertext != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Stored in SharedPreferences (IV + Ciphertext + GCM Tag):\n$rawCiphertext",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (decryptedText != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Decrypted output: $decryptedText",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
