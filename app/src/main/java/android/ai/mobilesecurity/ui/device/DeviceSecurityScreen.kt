@@ -3,7 +3,9 @@ package android.ai.mobilesecurity.ui.device
 import android.ai.mobilesecurity.device.AppIntegrityChecker
 import android.ai.mobilesecurity.device.DeviceSecureStorage
 import android.ai.mobilesecurity.device.DeviceSecurityReport
+import android.ai.mobilesecurity.device.ObfuscationStatus
 import android.ai.mobilesecurity.device.PlayIntegrityResult
+import android.ai.mobilesecurity.device.R8ObfuscationInspector
 import android.ai.mobilesecurity.device.RiskLevel
 import android.ai.mobilesecurity.device.RootDetector
 import android.ai.mobilesecurity.device.SecurityCheckResult
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
@@ -69,6 +72,7 @@ fun DeviceSecurityScreen(modifier: Modifier = Modifier) {
     var hardwareLevel by remember { mutableStateOf("Checking...") }
     var rawStoredCiphertext by remember { mutableStateOf<String?>(null) }
     var decryptedSecret by remember { mutableStateOf<String?>(null) }
+    val obfuscationStatus = remember { R8ObfuscationInspector.inspect() }
 
     fun runScan() {
         scope.launch {
@@ -186,6 +190,19 @@ fun DeviceSecurityScreen(modifier: Modifier = Modifier) {
                     }
                 }
             )
+        }
+
+        item {
+            Text(
+                text = "1.4 Code Obfuscation (R8)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        item {
+            R8ObfuscationCard(status = obfuscationStatus)
         }
     }
 }
@@ -442,6 +459,45 @@ private fun DeviceSecureStorageCard(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun R8ObfuscationCard(status: ObfuscationStatus) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Code,
+                    contentDescription = null,
+                    tint = if (status.isObfuscated) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.tertiary
+                    }
+                )
+                Text(
+                    text = if (status.isObfuscated) "R8 Obfuscation: ACTIVE" else "R8 Obfuscation: INACTIVE (Debug)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = status.summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Runtime class: ${status.observedClassName}\nMethods: ${status.observedMethodNames.joinToString()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
