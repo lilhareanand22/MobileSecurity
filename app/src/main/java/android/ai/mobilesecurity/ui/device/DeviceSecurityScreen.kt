@@ -1,0 +1,205 @@
+package android.ai.mobilesecurity.ui.device
+
+import android.ai.mobilesecurity.device.DeviceSecurityReport
+import android.ai.mobilesecurity.device.RiskLevel
+import android.ai.mobilesecurity.device.RootDetector
+import android.ai.mobilesecurity.device.SecurityCheckResult
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun DeviceSecurityScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val detector = remember(context) { RootDetector(context.applicationContext) }
+    var report by remember { mutableStateOf<DeviceSecurityReport?>(null) }
+
+    fun runScan() {
+        scope.launch {
+            report = withContext(Dispatchers.IO) { detector.analyze() }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runScan()
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            RiskSummaryCard(
+                report = report,
+                onRescan = { runScan() }
+            )
+        }
+
+        item {
+            Text(
+                text = "1.1 Root & Environment Checks",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
+        report?.let { currentReport ->
+            items(currentReport.checks, key = { it.id }) { check ->
+                SecurityCheckCard(check = check)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RiskSummaryCard(
+    report: DeviceSecurityReport?,
+    onRescan: () -> Unit
+) {
+    val containerColor = when (report?.overallRisk) {
+        RiskLevel.HIGH -> MaterialTheme.colorScheme.errorContainer
+        RiskLevel.MEDIUM -> MaterialTheme.colorScheme.tertiaryContainer
+        RiskLevel.LOW, null -> MaterialTheme.colorScheme.primaryContainer
+    }
+    val contentColor = when (report?.overallRisk) {
+        RiskLevel.HIGH -> MaterialTheme.colorScheme.onErrorContainer
+        RiskLevel.MEDIUM -> MaterialTheme.colorScheme.onTertiaryContainer
+        RiskLevel.LOW, null -> MaterialTheme.colorScheme.onPrimaryContainer
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor,
+            contentColor = contentColor
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Device Posture: ${report?.overallRisk?.name ?: "SCANNING"}",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Button(onClick = onRescan) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = "Rescan",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text("Scan")
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = report?.summary ?: "Running runtime device checks...",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+@Composable
+private fun SecurityCheckCard(check: SecurityCheckResult) {
+    val icon = when {
+        check.passed -> Icons.Filled.CheckCircle
+        check.riskLevel == RiskLevel.HIGH -> Icons.Filled.Error
+        else -> Icons.Filled.Warning
+    }
+    val iconTint = when {
+        check.passed -> MaterialTheme.colorScheme.primary
+        check.riskLevel == RiskLevel.HIGH -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.tertiary
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = if (check.passed) "Passed" else "Flagged",
+                tint = iconTint,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = check.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = "${check.category.name} • ${check.riskLevel.name}",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = check.details,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}

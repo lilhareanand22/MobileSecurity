@@ -3,6 +3,7 @@ package android.ai.mobilesecurity
 import android.ai.mobilesecurity.data.DataSecurityModule
 import android.ai.mobilesecurity.device.DeviceSecurityModule
 import android.ai.mobilesecurity.network.NetworkSecurityModule
+import android.ai.mobilesecurity.ui.device.DeviceSecurityScreen
 import android.ai.mobilesecurity.ui.theme.MobileSecurityTheme
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -82,12 +83,17 @@ fun MobileSecurityApp() {
             }
         }
     ) { innerPadding ->
-        ModulePlaceholderScreen(
-            tab = selectedTab,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        )
+        when (selectedTab) {
+            SecurityTab.DEVICE -> DeviceSecurityScreen(
+                modifier = Modifier.padding(innerPadding)
+            )
+            SecurityTab.NETWORK, SecurityTab.DATA -> ModulePlaceholderScreen(
+                tab = selectedTab,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        }
     }
 }
 
