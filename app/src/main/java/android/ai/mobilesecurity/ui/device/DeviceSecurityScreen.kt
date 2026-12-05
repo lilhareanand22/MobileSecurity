@@ -1,6 +1,8 @@
 package android.ai.mobilesecurity.ui.device
 
+import android.ai.mobilesecurity.device.AppIntegrityChecker
 import android.ai.mobilesecurity.device.DeviceSecurityReport
+import android.ai.mobilesecurity.device.PlayIntegrityResult
 import android.ai.mobilesecurity.device.RiskLevel
 import android.ai.mobilesecurity.device.RootDetector
 import android.ai.mobilesecurity.device.SecurityCheckResult
@@ -20,12 +22,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,11 +54,28 @@ fun DeviceSecurityScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val detector = remember(context) { RootDetector(context.applicationContext) }
+    val integrityChecker = remember(context) { AppIntegrityChecker(context.applicationContext) }
     var report by remember { mutableStateOf<DeviceSecurityReport?>(null) }
+    var integrityChecks by remember { mutableStateOf<List<SecurityCheckResult>>(emptyList()) }
+    var playIntegrityResult by remember { mutableStateOf<PlayIntegrityResult?>(null) }
+    var isRequestingPlayIntegrity by remember { mutableStateOf(false) }
 
     fun runScan() {
         scope.launch {
-            report = withContext(Dispatchers.IO) { detector.analyze() }
+            val (rootReport, localIntegrity) = withContext(Dispatchers.IO) {
+                detector.analyze() to integrityChecker.analyzeLocalIntegrity()
+            }
+            report = rootReport
+            integrityChecks = localIntegrity
+        }
+    }
+
+    fun requestPlayIntegrity() {
+        if (isRequestingPlayIntegrity) return
+        scope.launch {
+            isRequestingPlayIntegrity = true
+            playIntegrityResult = integrityChecker.requestPlayIntegrityToken()
+            isRequestingPlayIntegrity = false
         }
     }
 
@@ -86,6 +108,27 @@ fun DeviceSecurityScreen(modifier: Modifier = Modifier) {
             items(currentReport.checks, key = { it.id }) { check ->
                 SecurityCheckCard(check = check)
             }
+        }
+
+        item {
+            Text(
+                text = "1.2 App Integrity & Tamper Checks",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        items(integrityChecks, key = { it.id }) { check ->
+            SecurityCheckCard(check = check)
+        }
+
+        item {
+            PlayIntegrityCard(
+                isLoading = isRequestingPlayIntegrity,
+                result = playIntegrityResult,
+                onRequestToken = { requestPlayIntegrity() }
+            )
         }
     }
 }
@@ -196,6 +239,71 @@ private fun SecurityCheckCard(check: SecurityCheckResult) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = check.details,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayIntegrityCard(
+    isLoading: Boolean,
+    result: PlayIntegrityResult?,
+    onRequestToken: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VerifiedUser,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Google Play Integrity API",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                OutlinedButton(
+                    onClick = onRequestToken,
+                    enabled = !isLoading
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text("Request Token")
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            when (result) {
+                null -> Text(
+                    text = "Tap 'Request Token' to request a signed Play Integrity JWE token using a cryptographic nonce.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                is PlayIntegrityResult.Success -> Text(
+                    text = "Token received (${result.tokenLength} chars): ${result.tokenPreview}\nNonce: ${result.nonceUsed.take(16)}...\nSend this token to your backend to decrypt & verify verdict.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                is PlayIntegrityResult.Failed -> Text(
+                    text = "Play Integrity response: ${result.message}\nNote: ${result.hint}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

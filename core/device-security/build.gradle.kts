@@ -22,5 +22,6 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.play.integrity)
     testImplementation(libs.junit)
 }
