@@ -196,10 +196,14 @@ class AppIntegrityChecker(private val context: Context) {
         fun generateNonce(): String {
             val bytes = ByteArray(32)
             SecureRandom().nextBytes(bytes)
-            return Base64.encodeToString(
-                bytes,
-                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-            )
+            return if (Build.VERSION.SDK_INT == 0 || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+            } else {
+                Base64.encodeToString(
+                    bytes,
+                    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+                )
+            }
         }
     }
 }
