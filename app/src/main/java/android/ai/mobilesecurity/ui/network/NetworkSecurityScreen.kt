@@ -3,8 +3,10 @@ package android.ai.mobilesecurity.ui.network
 import android.ai.mobilesecurity.network.ApiInputSanitizer
 import android.ai.mobilesecurity.network.CertificatePinningTester
 import android.ai.mobilesecurity.network.HeaderLogRedactor
+import android.ai.mobilesecurity.network.OfflineReplaySummary
 import android.ai.mobilesecurity.network.PinningTestResult
 import android.ai.mobilesecurity.network.SanitizedUrlResult
+import android.ai.mobilesecurity.network.SecureOfflineQueue
 import android.ai.mobilesecurity.network.TlsSecurityTester
 import android.ai.mobilesecurity.network.TlsTestResult
 import androidx.compose.foundation.layout.Arrangement
@@ -33,13 +35,16 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -48,9 +53,11 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun NetworkSecurityScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val tlsTester = remember { TlsSecurityTester() }
     val pinningTester = remember { CertificatePinningTester() }
+    val offlineQueue = remember(context) { SecureOfflineQueue(context.applicationContext) }
     val cleartextBlockedByOs = remember { tlsTester.isCleartextBlockedByOs() }
 
     var cleartextResult by remember { mutableStateOf<TlsTestResult?>(null) }
@@ -66,6 +73,24 @@ fun NetworkSecurityScreen(modifier: Modifier = Modifier) {
     var apiInput by remember { mutableStateOf("user_42") }
     var sanitizedUrlResult by remember { mutableStateOf<SanitizedUrlResult?>(null) }
     var redactedHeadersPreview by remember { mutableStateOf<String?>(null) }
+
+    var pendingOfflineCount by remember { mutableIntStateOf(0) }
+    var rawQueuePreview by remember { mutableStateOf<String?>(null) }
+    var replaySummary by remember { mutableStateOf<OfflineReplaySummary?>(null) }
+
+    fun refreshOfflineState() {
+        scope.launch {
+            val (count, raw) = withContext(Dispatchers.IO) {
+                offlineQueue.getPendingCount() to offlineQueue.readRawEncryptedBlob()
+            }
+            pendingOfflineCount = count
+            rawQueuePreview = raw?.let { if (it.length > 72) "${it.take(72)}..." else it }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        refreshOfflineState()
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -235,6 +260,50 @@ fun NetworkSecurityScreen(modifier: Modifier = Modifier) {
                         )
                     } else {
                         null
+                    }
+                }
+            )
+        }
+
+        item {
+            Text(
+                text = "2.4 Secure Offline Operations",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        item {
+            OfflineQueueCard(
+                pendingCount = pendingOfflineCount,
+                rawEncryptedPreview = rawQueuePreview,
+                replaySummary = replaySummary,
+                onEnqueue = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            offlineQueue.enqueue(
+                                endpointPath = "/v1/notes/sync",
+                                payloadJson = "{\"note\":\"encrypted-offline-item\"}"
+                            )
+                        }
+                        replaySummary = null
+                        refreshOfflineState()
+                    }
+                },
+                onReplay = {
+                    scope.launch {
+                        replaySummary = withContext(Dispatchers.IO) {
+                            offlineQueue.replayAll(hasFreshAuthToken = true)
+                        }
+                        refreshOfflineState()
+                    }
+                },
+                onClear = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { offlineQueue.clear() }
+                        replaySummary = null
+                        refreshOfflineState()
                     }
                 }
             )
@@ -451,6 +520,64 @@ private fun ApiSecurityCard(
                     )
                 }
                 null -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineQueueCard(
+    pendingCount: Int,
+    rawEncryptedPreview: String?,
+    replaySummary: OfflineReplaySummary?,
+    onEnqueue: () -> Unit,
+    onReplay: () -> Unit,
+    onClear: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Encrypted Offline Queue (Pending: $pendingCount)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Queues pending API payloads encrypted with AES-256-GCM (Keystore) + 15m TTL, without storing auth tokens on disk.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onEnqueue) {
+                    Text("Queue Offline")
+                }
+                OutlinedButton(onClick = onReplay, enabled = pendingCount > 0) {
+                    Text("Replay Online")
+                }
+                TextButton(onClick = onClear, enabled = pendingCount > 0) {
+                    Text("Clear")
+                }
+            }
+            if (rawEncryptedPreview != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Encrypted on disk:\n$rawEncryptedPreview",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (replaySummary != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = replaySummary.blockedReason ?: replaySummary.details,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (replaySummary.blockedReason != null) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+                )
             }
         }
     }
