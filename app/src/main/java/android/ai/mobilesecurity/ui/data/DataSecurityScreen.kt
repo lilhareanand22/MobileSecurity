@@ -4,6 +4,8 @@ import android.ai.mobilesecurity.data.BiometricAuthResult
 import android.ai.mobilesecurity.data.EncryptedDataRepository
 import android.ai.mobilesecurity.data.KeyMetadata
 import android.ai.mobilesecurity.data.KeystoreManager
+import android.ai.mobilesecurity.data.PiiMasker
+import android.ai.mobilesecurity.data.SensitiveDataHelper
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,8 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ScreenshotMonitor
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -25,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,6 +64,11 @@ fun DataSecurityScreen(modifier: Modifier = Modifier) {
     var vaultInput by remember { mutableStateOf("Account: 4111-XXXX-9999 | PIN: 8421") }
     var vaultCiphertext by remember { mutableStateOf<String?>(null) }
     var vaultDecrypted by remember { mutableStateOf<String?>(null) }
+
+    var flagSecureEnabled by remember {
+        mutableStateOf(activity?.let { SensitiveDataHelper.isScreenCaptureBlocked(it) } ?: false)
+    }
+    var clipboardMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -216,6 +226,35 @@ fun DataSecurityScreen(modifier: Modifier = Modifier) {
                 }
             )
         }
+
+        item {
+            Text(
+                text = "3.3 Sensitive Data Handling",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        item {
+            SensitiveDataCard(
+                flagSecureEnabled = flagSecureEnabled,
+                onFlagSecureToggle = { enabled ->
+                    if (activity != null) {
+                        SensitiveDataHelper.setScreenCaptureBlocked(activity, enabled)
+                        flagSecureEnabled = SensitiveDataHelper.isScreenCaptureBlocked(activity)
+                    }
+                },
+                clipboardMessage = clipboardMessage,
+                onCopySensitive = {
+                    clipboardMessage = SensitiveDataHelper.copySensitiveToClipboard(
+                        context = context,
+                        label = "One-Time Secret",
+                        secretValue = "OTP-482910"
+                    )
+                }
+            )
+        }
     }
 }
 
@@ -286,6 +325,80 @@ private fun EncryptedVaultCard(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Decrypted record: $decryptedText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SensitiveDataCard(
+    flagSecureEnabled: Boolean,
+    onFlagSecureToggle: (Boolean) -> Unit,
+    clipboardMessage: String?,
+    onCopySensitive: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ScreenshotMonitor,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column {
+                        Text(
+                            text = "FLAG_SECURE (Screenshot & Recents)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Blocks screenshots & hides Recents preview",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Switch(
+                    checked = flagSecureEnabled,
+                    onCheckedChange = onFlagSecureToggle
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "PII Masking Examples:\n" +
+                    "• Email: ${PiiMasker.maskEmail("varsha.dev@example.com")}\n" +
+                    "• Phone: ${PiiMasker.maskPhone("+91 9876543210")}\n" +
+                    "• Card: ${PiiMasker.maskCardNumber("4111 1111 1111 9999")}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(onClick = onCopySensitive) {
+                Icon(
+                    imageVector = Icons.Filled.ContentCopy,
+                    contentDescription = null
+                )
+                Spacer(modifier = Modifier.height(0.dp).padding(start = 6.dp))
+                Text("Copy Sensitive OTP")
+            }
+            if (clipboardMessage != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = clipboardMessage,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
