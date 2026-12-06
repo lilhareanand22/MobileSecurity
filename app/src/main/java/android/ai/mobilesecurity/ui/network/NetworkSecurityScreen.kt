@@ -1,5 +1,7 @@
 package android.ai.mobilesecurity.ui.network
 
+import android.ai.mobilesecurity.network.CertificatePinningTester
+import android.ai.mobilesecurity.network.PinningTestResult
 import android.ai.mobilesecurity.network.TlsSecurityTester
 import android.ai.mobilesecurity.network.TlsTestResult
 import androidx.compose.foundation.layout.Arrangement
@@ -43,12 +45,18 @@ import kotlinx.coroutines.withContext
 fun NetworkSecurityScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val tlsTester = remember { TlsSecurityTester() }
+    val pinningTester = remember { CertificatePinningTester() }
     val cleartextBlockedByOs = remember { tlsTester.isCleartextBlockedByOs() }
 
     var cleartextResult by remember { mutableStateOf<TlsTestResult?>(null) }
     var httpsResult by remember { mutableStateOf<TlsTestResult?>(null) }
     var isTestingCleartext by remember { mutableStateOf(false) }
     var isTestingHttps by remember { mutableStateOf(false) }
+
+    var validPinResult by remember { mutableStateOf<PinningTestResult?>(null) }
+    var mismatchedPinResult by remember { mutableStateOf<PinningTestResult?>(null) }
+    var isTestingValidPin by remember { mutableStateOf(false) }
+    var isTestingMismatchedPin by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -134,6 +142,57 @@ fun NetworkSecurityScreen(modifier: Modifier = Modifier) {
                 }
             )
         }
+
+        item {
+            Text(
+                text = "2.2 Certificate Pinning (MITM Defense)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        item {
+            PinningActionCard(
+                title = "Valid SPKI Pin (Should Succeed)",
+                description = "Extracts example.com's live SPKI SHA-256 hash and enforces it via OkHttp CertificatePinner.",
+                buttonLabel = "Valid Pin",
+                isLoading = isTestingValidPin,
+                result = validPinResult,
+                isOutlined = false,
+                onClick = {
+                    if (isTestingValidPin) return@PinningActionCard
+                    scope.launch {
+                        isTestingValidPin = true
+                        validPinResult = withContext(Dispatchers.IO) {
+                            pinningTester.testValidPin()
+                        }
+                        isTestingValidPin = false
+                    }
+                }
+            )
+        }
+
+        item {
+            PinningActionCard(
+                title = "Mismatched Pin (Simulates MITM)",
+                description = "Configures an invalid SHA-256 pin to simulate a rogue/proxy cert. Expects SSLPeerUnverifiedException.",
+                buttonLabel = "Wrong Pin",
+                isLoading = isTestingMismatchedPin,
+                result = mismatchedPinResult,
+                isOutlined = true,
+                onClick = {
+                    if (isTestingMismatchedPin) return@PinningActionCard
+                    scope.launch {
+                        isTestingMismatchedPin = true
+                        mismatchedPinResult = withContext(Dispatchers.IO) {
+                            pinningTester.testMismatchedPin()
+                        }
+                        isTestingMismatchedPin = false
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -144,6 +203,77 @@ private fun TlsActionCard(
     buttonLabel: String,
     isLoading: Boolean,
     result: TlsTestResult?,
+    isOutlined: Boolean,
+    onClick: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                if (isOutlined) {
+                    OutlinedButton(onClick = onClick, enabled = !isLoading) {
+                        if (isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(buttonLabel)
+                        }
+                    }
+                } else {
+                    Button(onClick = onClick, enabled = !isLoading) {
+                        if (isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(buttonLabel)
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (result != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (result.passed) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                        contentDescription = null,
+                        tint = if (result.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = result.details,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (result.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinningActionCard(
+    title: String,
+    description: String,
+    buttonLabel: String,
+    isLoading: Boolean,
+    result: PinningTestResult?,
     isOutlined: Boolean,
     onClick: () -> Unit
 ) {

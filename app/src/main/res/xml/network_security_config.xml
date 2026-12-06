@@ -7,4 +7,16 @@
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+
+    <!--
+        Declarative Certificate Pinning example (Android N+ / API 24+):
+        Always include at least 1 backup pin and an expiration date so cert rotation never bricks the app.
+    <domain-config>
+        <domain includeSubdomains="true">api.yourdomain.com</domain>
+        <pin-set expiration="2027-01-01">
+            <pin digest="SHA-256">PRIMARY_SPKI_SHA256_BASE64==</pin>
+            <pin digest="SHA-256">BACKUP_SPKI_SHA256_BASE64==</pin>
+        </pin-set>
+    </domain-config>
+    -->
 </network-security-config>
