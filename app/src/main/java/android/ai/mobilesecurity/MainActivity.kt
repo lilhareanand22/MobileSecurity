@@ -3,13 +3,14 @@ package android.ai.mobilesecurity
 import android.ai.mobilesecurity.data.DataSecurityModule
 import android.ai.mobilesecurity.device.DeviceSecurityModule
 import android.ai.mobilesecurity.network.NetworkSecurityModule
+import android.ai.mobilesecurity.ui.data.DataSecurityScreen
 import android.ai.mobilesecurity.ui.device.DeviceSecurityScreen
 import android.ai.mobilesecurity.ui.network.NetworkSecurityScreen
 import android.ai.mobilesecurity.ui.theme.MobileSecurityTheme
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,7 +48,7 @@ enum class SecurityTab(
     DATA("Data", DataSecurityModule.MODULE_NAME, Icons.Filled.Lock)
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -91,11 +92,8 @@ fun MobileSecurityApp() {
             SecurityTab.NETWORK -> NetworkSecurityScreen(
                 modifier = Modifier.padding(innerPadding)
             )
-            SecurityTab.DATA -> ModulePlaceholderScreen(
-                tab = selectedTab,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
+            SecurityTab.DATA -> DataSecurityScreen(
+                modifier = Modifier.padding(innerPadding)
             )
         }
     }
