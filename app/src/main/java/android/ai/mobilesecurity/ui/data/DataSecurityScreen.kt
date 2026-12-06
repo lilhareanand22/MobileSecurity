@@ -2,10 +2,12 @@ package android.ai.mobilesecurity.ui.data
 
 import android.ai.mobilesecurity.data.BiometricAuthResult
 import android.ai.mobilesecurity.data.EncryptedDataRepository
+import android.ai.mobilesecurity.data.EphemeralSecret
 import android.ai.mobilesecurity.data.KeyMetadata
 import android.ai.mobilesecurity.data.KeystoreManager
 import android.ai.mobilesecurity.data.PiiMasker
 import android.ai.mobilesecurity.data.SensitiveDataHelper
+import android.ai.mobilesecurity.data.TtlEphemeralCache
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -69,6 +71,10 @@ fun DataSecurityScreen(modifier: Modifier = Modifier) {
         mutableStateOf(activity?.let { SensitiveDataHelper.isScreenCaptureBlocked(it) } ?: false)
     }
     var clipboardMessage by remember { mutableStateOf<String?>(null) }
+
+    val ttlCache = remember { TtlEphemeralCache<String>(defaultTtlMs = 5_000L) }
+    var zeroingResult by remember { mutableStateOf<String?>(null) }
+    var ttlStatus by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -255,6 +261,40 @@ fun DataSecurityScreen(modifier: Modifier = Modifier) {
                 }
             )
         }
+
+        item {
+            Text(
+                text = "3.4 Data Minimization (Zeroing & TTL)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        item {
+            DataMinimizationCard(
+                zeroingResult = zeroingResult,
+                ttlStatus = ttlStatus,
+                onTestZeroing = {
+                    val buffer = "S3cr3tPIN".toCharArray()
+                    val lengthUsed = EphemeralSecret.useAndZero(buffer) { chars -> chars.size }
+                    val allZeroed = buffer.all { it == '\u0000' }
+                    zeroingResult = "Processed $lengthUsed chars; buffer wiped in RAM: allZeroed=$allZeroed"
+                },
+                onStoreTtl = {
+                    ttlCache.put("ephemeral_otp", "OTP-9912")
+                    ttlStatus = "Stored 'OTP-9912' with 5s TTL. Tap 'Read Cache' now vs after 5s."
+                },
+                onReadTtl = {
+                    val value = ttlCache.get("ephemeral_otp")
+                    ttlStatus = if (value != null) {
+                        "Cache HIT: $value (still within 5s TTL)"
+                    } else {
+                        "Cache MISS: Expired & auto-purged!"
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -401,6 +441,59 @@ private fun SensitiveDataCard(
                     text = clipboardMessage,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataMinimizationCard(
+    zeroingResult: String?,
+    ttlStatus: String?,
+    onTestZeroing: () -> Unit,
+    onStoreTtl: () -> Unit,
+    onReadTtl: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Ephemeral CharArray Zeroing & 5s TTL Cache",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Wipes mutable CharArray buffers immediately after use and auto-purges cached secrets after 5 seconds.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onTestZeroing) {
+                    Text("Zero CharArray")
+                }
+                OutlinedButton(onClick = onStoreTtl) {
+                    Text("Put 5s TTL")
+                }
+                TextButton(onClick = onReadTtl) {
+                    Text("Read Cache")
+                }
+            }
+            if (zeroingResult != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = zeroingResult,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (ttlStatus != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = ttlStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
