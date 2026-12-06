@@ -6,6 +6,8 @@ import android.ai.mobilesecurity.device.DeviceSecurityReport
 import android.ai.mobilesecurity.device.ObfuscationStatus
 import android.ai.mobilesecurity.device.PlayIntegrityResult
 import android.ai.mobilesecurity.device.R8ObfuscationInspector
+import android.ai.mobilesecurity.device.RaspReport
+import android.ai.mobilesecurity.device.RaspThreatMonitor
 import android.ai.mobilesecurity.device.RiskLevel
 import android.ai.mobilesecurity.device.RootDetector
 import android.ai.mobilesecurity.device.SecurityCheckResult
@@ -42,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +76,7 @@ fun DeviceSecurityScreen(modifier: Modifier = Modifier) {
     var rawStoredCiphertext by remember { mutableStateOf<String?>(null) }
     var decryptedSecret by remember { mutableStateOf<String?>(null) }
     val obfuscationStatus = remember { R8ObfuscationInspector.inspect() }
+    val raspReport by RaspThreatMonitor.report.collectAsState()
 
     fun runScan() {
         scope.launch {
@@ -203,6 +207,19 @@ fun DeviceSecurityScreen(modifier: Modifier = Modifier) {
 
         item {
             R8ObfuscationCard(status = obfuscationStatus)
+        }
+
+        item {
+            Text(
+                text = "1.5 Runtime Protection (freeRASP)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        item {
+            FreeRaspCard(report = raspReport)
         }
     }
 }
@@ -498,6 +515,70 @@ private fun R8ObfuscationCard(status: ObfuscationStatus) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun FreeRaspCard(report: RaspReport) {
+    val hasThreats = report.detectedThreats.isNotEmpty()
+    val statusText = when {
+        report.initError != null -> "freeRASP Error: ${report.initError}"
+        !report.isInitialized -> "freeRASP: Not Initialized"
+        hasThreats -> "freeRASP: ${report.detectedThreats.size} Threat(s) Detected"
+        report.allChecksFinished -> "freeRASP: Protected (0 Threats)"
+        else -> "freeRASP: Running Initial Checks..."
+    }
+    val statusIcon = when {
+        report.initError != null || hasThreats -> Icons.Filled.Warning
+        else -> Icons.Filled.VerifiedUser
+    }
+    val iconTint = when {
+        report.initError != null || hasThreats -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = statusIcon,
+                    contentDescription = null,
+                    tint = iconTint
+                )
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            if (hasThreats) {
+                report.detectedThreats.forEach { threat ->
+                    Text(
+                        text = "• ${threat.label}: ${threat.description}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            } else {
+                Text(
+                    text = "Monitors root, Frida/Xposed hooks, debuggers, emulators, and APK repackaging in real time via ThreatListener.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (report.signingCertBase64.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Signing SHA-256 (Base64): ${report.signingCertBase64}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

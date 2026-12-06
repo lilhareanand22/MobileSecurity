@@ -23,5 +23,6 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.play.integrity)
+    implementation(libs.freerasp)
     testImplementation(libs.junit)
 }
