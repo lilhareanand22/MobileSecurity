@@ -1,7 +1,10 @@
 package android.ai.mobilesecurity.ui.network
 
+import android.ai.mobilesecurity.network.ApiInputSanitizer
 import android.ai.mobilesecurity.network.CertificatePinningTester
+import android.ai.mobilesecurity.network.HeaderLogRedactor
 import android.ai.mobilesecurity.network.PinningTestResult
+import android.ai.mobilesecurity.network.SanitizedUrlResult
 import android.ai.mobilesecurity.network.TlsSecurityTester
 import android.ai.mobilesecurity.network.TlsTestResult
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +29,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +62,10 @@ fun NetworkSecurityScreen(modifier: Modifier = Modifier) {
     var mismatchedPinResult by remember { mutableStateOf<PinningTestResult?>(null) }
     var isTestingValidPin by remember { mutableStateOf(false) }
     var isTestingMismatchedPin by remember { mutableStateOf(false) }
+
+    var apiInput by remember { mutableStateOf("user_42") }
+    var sanitizedUrlResult by remember { mutableStateOf<SanitizedUrlResult?>(null) }
+    var redactedHeadersPreview by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -189,6 +198,43 @@ fun NetworkSecurityScreen(modifier: Modifier = Modifier) {
                             pinningTester.testMismatchedPin()
                         }
                         isTestingMismatchedPin = false
+                    }
+                }
+            )
+        }
+
+        item {
+            Text(
+                text = "2.3 API Security (Sanitization & Log Redaction)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        item {
+            ApiSecurityCard(
+                input = apiInput,
+                onInputChange = { apiInput = it },
+                urlResult = sanitizedUrlResult,
+                redactedHeaders = redactedHeadersPreview,
+                onValidateAndBuild = {
+                    val result = ApiInputSanitizer.buildSafeHttpsUrl(
+                        baseHttpsUrl = "https://api.example.com/v1/users",
+                        pathSegment = apiInput,
+                        queryParams = mapOf("filter" to "active")
+                    )
+                    sanitizedUrlResult = result
+                    redactedHeadersPreview = if (result is SanitizedUrlResult.Valid) {
+                        HeaderLogRedactor.formatRedactedMap(
+                            mapOf(
+                                "Accept" to "application/json",
+                                "Cache-Control" to "no-store",
+                                "Authorization" to "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo"
+                            )
+                        )
+                    } else {
+                        null
                     }
                 }
             )
@@ -333,6 +379,78 @@ private fun PinningActionCard(
                         color = if (result.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApiSecurityCard(
+    input: String,
+    onInputChange: (String) -> Unit,
+    urlResult: SanitizedUrlResult?,
+    redactedHeaders: String?,
+    onValidateAndBuild: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Input Validation & Header Redaction",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Try a valid ID (user_42) or an injection payload (../admin or user' OR '1'='1).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = input,
+                onValueChange = onInputChange,
+                label = { Text("User ID path segment") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onValidateAndBuild) {
+                    Text("Validate & Build")
+                }
+                TextButton(onClick = { onInputChange("../admin;drop") }) {
+                    Text("Try Injection")
+                }
+                TextButton(onClick = { onInputChange("user_42") }) {
+                    Text("Reset")
+                }
+            }
+            when (urlResult) {
+                is SanitizedUrlResult.Valid -> {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Safe URL: ${urlResult.safeUrl}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (redactedHeaders != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Redacted Log Headers:\n$redactedHeaders",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                is SanitizedUrlResult.Rejected -> {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Blocked: ${urlResult.reason}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                null -> Unit
             }
         }
     }
