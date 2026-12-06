@@ -77,6 +77,54 @@ val backingLevel = storage.getKeySecurityLevel() // StrongBox / TEE / Software
 - Uses `AndroidKeyStore` (`AES/GCM/NoPadding`, 256-bit key, `setRandomizedEncryptionRequired(true)`).
 - Stores `[1-byte ivLen][12-byte IV][Ciphertext + 16-byte GCM Tag]` as Base64 in `MODE_PRIVATE` `SharedPreferences`.
 
+#### Step-by-Step AES-GCM Implementation (Example: Encrypting `"Secret123"`)
+AES-GCM is an **AEAD** (Authenticated Encryption with Associated Data) algorithm providing both **confidentiality** and **integrity/authenticity** (via a 16-byte GCM tag).
+
+1. **Generate/Retrieve the 256-bit AES Key in `AndroidKeyStore`:**
+   ```kotlin
+   val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+   val spec = KeyGenParameterSpec.Builder(
+       "device_security_bound_aes_key",
+       KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+   )
+       .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+       .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+       .setKeySize(256)
+       .setRandomizedEncryptionRequired(true) // Forces a fresh random 12-byte IV
+       .build()
+   keyGen.init(spec)
+   val secretKey: SecretKey = keyGen.generateKey()
+   ```
+2. **Initialize `Cipher` for Encryption (Keystore generates a 12-byte random IV):**
+   ```kotlin
+   val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+   cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+   val iv: ByteArray = cipher.iv // 12 random bytes
+   ```
+3. **Encrypt (`doFinal`):**
+   ```kotlin
+   val plaintext = "Secret123".toByteArray(Charsets.UTF_8) // 9 bytes
+   val cipherOutput = cipher.doFinal(plaintext)          // 9-byte ciphertext + 16-byte GCM tag = 25 bytes
+   ```
+4. **Package `[ivLength | IV | Ciphertext + Tag]` as Base64:**
+   ```text
+   [ 0x0C ] [ 12-byte IV ] [ 9-byte Ciphertext ] [ 16-byte GCM Tag ]
+     1 byte    12 bytes          9 bytes              16 bytes  ──▶ Base64 in SharedPreferences
+   ```
+5. **Decrypt & Verify Tag:**
+   ```kotlin
+   val payload = Base64.decode(storedBase64, Base64.NO_WRAP)
+   val ivLen = payload[0].toInt() and 0xFF
+   val iv = payload.copyOfRange(1, 1 + ivLen)
+   val cipherOutput = payload.copyOfRange(1 + ivLen, payload.size)
+
+   val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+   cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+   val decrypted = String(cipher.doFinal(cipherOutput), Charsets.UTF_8) // Throws AEADBadTagException if tampered
+   ```
+
+> **3 Golden Rules:** (1) Never reuse `(Key, IV)` with AES-GCM. (2) Always use a 12-byte IV and 128-bit tag. (3) Never use `AES/ECB`.
+
 ### D. Code Obfuscation with R8 (`R8ObfuscationInspector`)
 In `app/build.gradle.kts`:
 ```kotlin
