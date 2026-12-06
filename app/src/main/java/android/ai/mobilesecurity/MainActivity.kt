@@ -4,6 +4,7 @@ import android.ai.mobilesecurity.data.DataSecurityModule
 import android.ai.mobilesecurity.device.DeviceSecurityModule
 import android.ai.mobilesecurity.network.NetworkSecurityModule
 import android.ai.mobilesecurity.ui.device.DeviceSecurityScreen
+import android.ai.mobilesecurity.ui.network.NetworkSecurityScreen
 import android.ai.mobilesecurity.ui.theme.MobileSecurityTheme
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -87,7 +88,10 @@ fun MobileSecurityApp() {
             SecurityTab.DEVICE -> DeviceSecurityScreen(
                 modifier = Modifier.padding(innerPadding)
             )
-            SecurityTab.NETWORK, SecurityTab.DATA -> ModulePlaceholderScreen(
+            SecurityTab.NETWORK -> NetworkSecurityScreen(
+                modifier = Modifier.padding(innerPadding)
+            )
+            SecurityTab.DATA -> ModulePlaceholderScreen(
                 tab = selectedTab,
                 modifier = Modifier
                     .fillMaxSize()

@@ -1,0 +1,209 @@
+package android.ai.mobilesecurity.ui.network
+
+import android.ai.mobilesecurity.network.TlsSecurityTester
+import android.ai.mobilesecurity.network.TlsTestResult
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Https
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun NetworkSecurityScreen(modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val tlsTester = remember { TlsSecurityTester() }
+    val cleartextBlockedByOs = remember { tlsTester.isCleartextBlockedByOs() }
+
+    var cleartextResult by remember { mutableStateOf<TlsTestResult?>(null) }
+    var httpsResult by remember { mutableStateOf<TlsTestResult?>(null) }
+    var isTestingCleartext by remember { mutableStateOf(false) }
+    var isTestingHttps by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(imageVector = Icons.Filled.Https, contentDescription = null)
+                        Text(
+                            text = "Network Security Policy",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "OS Cleartext Blocked: $cleartextBlockedByOs\nTrust Anchors: System CAs only\nOkHttp: RESTRICTED_TLS / MODERN_TLS (TLS 1.2+)",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "2.1 Transport Layer Security (TLS)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
+        item {
+            TlsActionCard(
+                title = "Test Cleartext HTTP (Should Be Blocked)",
+                description = "Attempts http://example.com. Both Android Network Security Config and OkHttp should reject it with UnknownServiceException.",
+                buttonLabel = "Test HTTP",
+                isLoading = isTestingCleartext,
+                result = cleartextResult,
+                isOutlined = true,
+                onClick = {
+                    if (isTestingCleartext) return@TlsActionCard
+                    scope.launch {
+                        isTestingCleartext = true
+                        cleartextResult = withContext(Dispatchers.IO) {
+                            tlsTester.testCleartextBlocked()
+                        }
+                        isTestingCleartext = false
+                    }
+                }
+            )
+        }
+
+        item {
+            TlsActionCard(
+                title = "Test HTTPS (TLS 1.2 / 1.3 Handshake)",
+                description = "Connects to https://example.com and inspects the negotiated TLS version and AEAD cipher suite.",
+                buttonLabel = "Test HTTPS",
+                isLoading = isTestingHttps,
+                result = httpsResult,
+                isOutlined = false,
+                onClick = {
+                    if (isTestingHttps) return@TlsActionCard
+                    scope.launch {
+                        isTestingHttps = true
+                        httpsResult = withContext(Dispatchers.IO) {
+                            tlsTester.testHttpsTlsConnection()
+                        }
+                        isTestingHttps = false
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TlsActionCard(
+    title: String,
+    description: String,
+    buttonLabel: String,
+    isLoading: Boolean,
+    result: TlsTestResult?,
+    isOutlined: Boolean,
+    onClick: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                if (isOutlined) {
+                    OutlinedButton(onClick = onClick, enabled = !isLoading) {
+                        if (isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(buttonLabel)
+                        }
+                    }
+                } else {
+                    Button(onClick = onClick, enabled = !isLoading) {
+                        if (isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(buttonLabel)
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (result != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (result.passed) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                        contentDescription = null,
+                        tint = if (result.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = result.details,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (result.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}
